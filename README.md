@@ -31,6 +31,10 @@ Everything here was tested with TwinCAT 3.1.4026.28 and TcPkg 2.6.24 (see [What 
 > - The library's name, version and company live in one generated file (`tools\libraryinfo.ps1`)
 >   instead of being typed into the uninstall script.
 
+**Short on time, or using an AI agent?** [`.claude/skills/tcpkg-library-package/SKILL.md`](.claude/skills/tcpkg-library-package/SKILL.md)
+is the same process as a checklist: inputs, commands, checks and a troubleshooting table. It is
+written as an Agent Skill (a `SKILL.md` with a name and description at the top), so Claude Code picks it up automatically when this repo is open, and other agents can be pointed at it.
+
 ## How a library package works
 
 Beckhoff's own library packages (e.g. `TwinCAT.XAE.PLC.Lib.Tc2_Math`) are NuGet packages with
@@ -256,6 +260,8 @@ and import a list of installed packages (`tcpkg export`, `tcpkg import -i packag
 
 ```
 ├── README.md
+├── .claude\skills\tcpkg-library-package\
+│   └── SKILL.md                           # the same process as a checklist, for people and AI agents
 ├── scripts\
 │   ├── collect-library.ps1                # copies the installed library into src\library, writes libraryinfo.ps1
 │   └── pki\ca.cnf                         # OpenSSL config for your signing root
