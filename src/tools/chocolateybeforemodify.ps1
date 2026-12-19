@@ -1,14 +1,3 @@
-﻿# ----------------------------------------------------------------------------------------------
-# This script is executed before the installation of a package.
-# It is designed to clear the cache of TwinCAT libraries.
-# It is designed to be run in the context of a Chocolatey package.
-# Everything below this line is a script that will be executed and does not need to be modified.
-# ----------------------------------------------------------------------------------------------
-
+﻿# Runs before an upgrade or uninstall: clear XAE's library cache, as Beckhoff's packages do.
 $manLibPath = Join-Path $env:ALLUSERSPROFILE 'Beckhoff\TwinCAT\PlcEngineering\Managed Libraries'
-
-if (Test-Path -Path $manLibPath) {
-    Get-ChildItem -Path $manLibPath -Filter 'cache*' -Recurse -File | ForEach-Object {
-        Remove-Item -Path $_.FullName -Force
-    }
-}
+Get-ChildItem -Path (Join-Path $manLibPath '*') -Include 'cache*' -File -ErrorAction SilentlyContinue | Remove-Item -Force

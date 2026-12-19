@@ -1,0 +1,36 @@
+# OpenSSL config for a private package-signing root and the signing certificates it issues.
+# Used by the commands in README.md ("Signing"). Run them from this folder (scripts\pki) in Git Bash.
+# CRL_URI must be set in the environment: where the signing PC can read root.crl, e.g.
+#   export CRL_URI="file:///C:/pki/root.crl"
+[ca]
+default_ca = CA_default
+
+[CA_default]
+dir              = .
+database         = ./index.txt
+new_certs_dir    = ./newcerts
+serial           = ./serial
+crlnumber        = ./crlnumber
+default_md       = sha256
+default_days     = 730
+default_crl_days = 730
+policy           = pol
+copy_extensions  = none
+unique_subject   = no
+
+[pol]
+commonName       = supplied
+organizationName = optional
+
+[root_ext]
+basicConstraints     = critical,CA:TRUE,pathlen:0
+keyUsage             = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+
+[signing_ext]
+basicConstraints       = CA:FALSE
+keyUsage               = critical,digitalSignature
+extendedKeyUsage       = codeSigning
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid
+crlDistributionPoints  = URI:$ENV::CRL_URI

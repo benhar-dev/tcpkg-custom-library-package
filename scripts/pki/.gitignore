@@ -1,0 +1,4 @@
+# Keys, certificates and CA state made by the README's signing steps stay out of git.
+*
+!.gitignore
+!ca.cnf

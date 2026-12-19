@@ -1,88 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  This is a sample .nuspec file for a Chocolatey/NuGet package.
+  A TcPkg package that installs one version of one TwinCAT PLC library.
+  Make one package per library version: the package version matches the library version.
 -->
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
-    <!-- Package ID: must be unique across your feed or nuget.org -->
+    <!-- Required: unique on every feed it is served from. Beckhoff use TwinCAT.XAE.PLC.Lib.<LibraryName>;
+         use your own prefix, e.g. MyCompany.TwinCAT.Lib.MyCustomLibrary -->
     <id>MyCustomLibraryPackage</id>
 
-    <!-- Semantic versioning: major.minor.patch -->
+    <!-- Required: the library's own version (as in src\tools\libraryinfo.ps1) -->
     <version>1.2.3</version>
 
-    <!-- Human-friendly name -->
+    <!-- Optional: human-friendly name -->
     <title>My Custom Library Package</title>
 
-    <!-- Author name or team -->
+    <!-- Required: author name or team -->
     <authors>Your Name</authors>
 
-    <!-- Link to your project site or documentation -->
+    <!-- Optional: project site or documentation -->
     <projectUrl>https://www.yourwebsite.com/</projectUrl>
 
-    <!-- Copyright notice -->
+    <!-- Optional: copyright notice -->
     <copyright>(c) Your Name</copyright>
 
-    <!-- License file (or external license link) -->
+    <!-- Optional: licence link. requireLicenseAcceptance makes the user accept it on install. -->
     <licenseUrl>https://www.yourwebsite.com/license</licenseUrl>
-
-    <!-- Should the user accept the license during install? -->
     <requireLicenseAcceptance>true</requireLicenseAcceptance>
 
-    <!-- Icon shown in Chocolatey GUI, use a PNG file -->
+    <!-- Optional: icon shown in TcPkg UI (PNG) -->
     <icon>icon.png</icon>
 
-    <!-- Tags control how your package is displayed in the UI-->
-    <tags> CategoryMy&#160;Custom&#160; AllowMultipleVersions <!--
-    Tags:
+    <!-- Tags, space separated. -->
+    <tags>CategoryMy&#160;Custom AllowMultipleVersions InstallationLevel1</tags>
+    <!--
+    - AllowMultipleVersions  (needed for libraries)
+        Lets 1.2.3 and 1.2.4 be installed side by side, as XAE expects for libraries. Without it TcPkg
+        treats a new version as an upgrade, and the old version's uninstall script does NOT run, so the
+        old library stays in Managed Libraries while TcPkg forgets about it.
+    - InstallationLevel1
+        Beckhoff's own library packages carry this. It is meant to mark a package that needs no admin
+        rights. Not verified: in our tests tcpkg install always ran from an elevated shell.
     - Category<Name>
-        Used to organize your packages into logical categories in Chocolatey GUI or your custom feed.
-        Example: "CategoryMy&#160;Custom" will be shown as "My Custom".
-        Notes:
-          • "Category" is stripped from the display name.
-          • Use &#160; for non-breaking spaces if the category has multiple words.
-
-    - AllowMultipleVersions
-        Allows different versions of the same package to be installed side-by-side.
-
-    - VariantXAE
-        Marks this package as intended for Engineering (XAE) environments only.
-        Excludes the package from Runtime (XAR) listings.
-        Use this to filter visibility and relevance.
-
-    - VariantXAR
-        Marks this package as intended for Runtime (XAR) environments only.
-        Excludes the package from Engineering (XAE) listings.
-
+        Groups packages in TcPkg UI. "Category" is stripped from the display name; use &#160; for a space.
+    - VariantXAE / VariantXAR
+        Show the package only on engineering (XAE) or only on runtime (XAR) systems. A library is XAE-only.
     - Workload
-        Identifies this package as a "workload" — typically a meta-package that groups or installs
-        other packages via dependencies.
+        Marks a meta-package that installs other packages through its dependencies.
+    -->
 
-      -->
-    </tags>
-
-    <!-- One-liner or paragraph description (required) -->
+    <!-- Required: description -->
     <description>This is a custom package for delivering a library.</description>
 
-    <!-- Optional: Shown in package viewers -->
-    <releaseNotes>These are my custom package release notes. Use markdown</releaseNotes>
+    <!-- Optional: release notes (markdown) -->
+    <releaseNotes>These are my custom package release notes.</releaseNotes>
 
-    <!-- Optional: Add dependencies to other packages if needed -->
     <dependencies>
-      <!-- Example:
-      <dependency id="OtherPackage" version="[1.0.0,2.0.0)" />
+      <!-- Libraries this library references, as packages. Use an exact version [x.y.z] when the
+           library has a fixed reference to that version, e.g.
+      <dependency id="MyCompany.TwinCAT.Lib.MyBaseLibrary" version="[2.0.1]" />
       -->
     </dependencies>
   </metadata>
 
-  <!-- Files section tells Chocolatey/NuGet which files to include in the package -->
   <files>
-    <!-- Icon file for Chocolatey/NuGet UI -->
     <file src="PackageIcon.png" target="icon.png" />
-
-    <!-- All scripts and supporting files go in the tools folder -->
+    <!-- Install/uninstall scripts and libraryinfo.ps1 -->
     <file src="tools\**" target="tools" />
-
-    <!-- Your actual PLC library file to install -->
-    <file src="MyCustomLibraryPlcProject.library" target="tools\MyCustomLibraryPlcProject.library" />
+    <!-- The installed-library folder collected by scripts\collect-library.ps1 -->
+    <file src="library\**" target="tools\library" />
   </files>
 </package>

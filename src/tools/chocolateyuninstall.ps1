@@ -1,47 +1,20 @@
-﻿# Define custom values
-$LibraryName = "My Custom Library"
-$LibraryVersion = "1.2.3"
-$LibraryVendor = "My Company"
+﻿# Removes this package's library version from Managed Libraries. Other versions of the same library stay.
+# Nothing here needs editing: the library details come from libraryinfo.ps1.
+$ErrorActionPreference = 'Stop'
+$toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+. (Join-Path $toolsDir 'libraryinfo.ps1')
 
-# ----------------------------------------------------------------------------------------------
-# This script uninstalls a TwinCAT library using RepTool.exe
-# It is designed to be run in the context of a Chocolatey package.
-# Everything below this line is a script that will be executed and does not need to be modified.
-# ----------------------------------------------------------------------------------------------
+$manLibPath = Join-Path $env:ALLUSERSPROFILE 'Beckhoff\TwinCAT\PlcEngineering\Managed Libraries'
+$nameDir = Join-Path $manLibPath "$LibraryVendor\$LibraryName"
+$target = Join-Path $nameDir $LibraryVersion
 
-# Construct uninstall identifier
-$UninstallId = "$LibraryName, $LibraryVersion ($LibraryVendor)"
-
-# Read TwinCAT installation base from registry
-$tcBasePath = (Get-ItemProperty -Path "HKCU:\SOFTWARE\Beckhoff\TwinCAT3" -Name "TwinCATDir").TwinCATDir
-
-if (-not $tcBasePath) {
-	Write-Error "Could not find TwinCAT base path in registry."
-	exit 1
+if (Test-Path $target) {
+    Remove-Item -Path $target -Recurse -Force
+    Write-Host "Removed $LibraryName $LibraryVersion ($LibraryVendor)"
+}
+# Tidy up empty name and vendor folders.
+foreach ($dir in $nameDir, (Split-Path $nameDir -Parent)) {
+    if ((Test-Path $dir) -and -not (Get-ChildItem $dir -Force)) { Remove-Item $dir -Force }
 }
 
-# Find the latest RepTool.exe under Build_4026.*
-$searchPattern = Join-Path $tcBasePath "3.1\Components\Plc\Build_4026.*\Common\RepTool.exe"
-$RepToolLocations = @(Get-Item $searchPattern -ErrorAction SilentlyContinue | Sort-Object FullName)
-
-if ($RepToolLocations.Count -eq 0) {
-	Write-Error "RepTool.exe not found in expected TwinCAT directories."
-	exit 1
-}
-
-$RepToolLocation = $RepToolLocations[-1].FullName
-
-# Extract PLC profile
-$index = $RepToolLocation.IndexOf("Build_4026.")
-$plcProfile = $RepToolLocation.Substring($index)
-$index = $plcProfile.IndexOf("\Common\RepTool.exe")
-$plcProfile = $plcProfile.Substring(0, $index)
-
-# Prepare arguments
-$RepToolArgs = @(
-	"--profile=`"TwinCAT PLC Control_$plcProfile`"",
-	"--uninstallLib `"$UninstallId`""
-)
-
-# Execute uninstall
-Start-Process $RepToolLocation -ArgumentList $RepToolArgs -Wait
+Get-ChildItem -Path (Join-Path $manLibPath '*') -Include 'cache*' -File -ErrorAction SilentlyContinue | Remove-Item -Force

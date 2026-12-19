@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A release-set meta-package: no files of its own, only exact-version dependencies.
+  "tcpkg install MyLibrariesRelease=2026.12.0" installs exactly these versions (verified with TcPkg 2.6.24).
+  Library packages carry AllowMultipleVersions, so the pinned versions go in alongside any others already
+  installed. For a package without that tag TcPkg even uninstalls a newer installed version to honour the pin.
+-->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>MyLibrariesRelease</id>
+    <version>2026.12.0</version>
+    <authors>Your Name</authors>
+    <description>The tested set of My Company PLC libraries, December 2026.</description>
+    <tags>CategoryMy&#160;Custom</tags>
+    <dependencies>
+      <dependency id="MyCustomLibraryPackage" version="[1.2.3]" />
+    </dependencies>
+  </metadata>
+  <files />
+</package>
