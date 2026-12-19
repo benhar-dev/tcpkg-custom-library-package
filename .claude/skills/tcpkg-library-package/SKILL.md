@@ -1,6 +1,6 @@
 ---
 name: tcpkg-library-package
-description: Package a TwinCAT 3 PLC library (.library) as a signed TcPkg package, serve it from a feed, install it, release new versions and pin a tested set of versions. Use when asked to make, update, sign, publish or install a TcPkg/NuGet package for a TwinCAT library, to set up package signing certificates, or to pin library versions across PCs.
+description: Package a TwinCAT 3 PLC library (.library) as a signed TcPkg package, serve it from a feed, install it, release new versions (scripts/TcLib.psm1 release tool), manage version ranges between libraries and pin a tested set of versions. Use when asked to make, update, sign, publish or install a TcPkg/NuGet package for a TwinCAT library, to set up package signing certificates, or to pin library versions across PCs.
 ---
 
 # Package a TwinCAT library with TcPkg
@@ -35,7 +35,32 @@ Company, Title and Version must match the library exactly: they name the install
 - **Never do:** `tcpkg config unset -n verifySignatures`. It switches signature checks off for every
   feed, Beckhoff's included. Sign the package instead.
 
-## Steps
+## Fast path: the release tool
+
+If the library's repo has a `tclib.json` (settings: README "Releasing with the release tool"), use
+`scripts/TcLib.psm1` instead of steps 1–4 below. Windows PowerShell 5.1, on a PC with XAE.
+
+```powershell
+Import-Module .\scripts\TcLib.psm1
+Get-TcLib                                  # check: title, version, references
+Set-TcLibVersion -Bump patch               # patch = fix, minor = new features, major (minor for 0.x) = breaking
+Publish-TcLib -Push                        # build in XAE, install, collect, pack, sign, push
+```
+
+- Every change to a library gets a new version: never republish a version (the tool refuses).
+- A library that uses another of your libraries: `Set-TcLibDependency <Library> <min version> -PackageId <its package id>`
+  once, and again when it needs a newer minimum. It turns the reference into a placeholder whose
+  default is that version, sets the package range `[min, next breaking)` (or `-Below <version>`), and
+  writes a compile-time guard (`TcLib\TcLibRequires`). Use `-NoGuard` only if the other library was
+  released without this tool (it then has no `TcLib\TcLibVersion` constants).
+- Release in dependency order: the library others use first. A dependant only needs a new release
+  when it needs a newer minimum, or the dependency made a breaking change.
+- Pin a tested set: `New-TcReleaseSet <Id> <Version> @{ '<package id>' = '<version>'; ... } -Push`.
+- Commit the version bump, `tclib.json` and the generated `TcLib` folder with the code.
+- Check after `Publish-TcLib`: "Compile complete -- 0 errors", "depends on <id> [min, below)" for each
+  dependency, "Package signed successfully".
+
+## Steps (by hand)
 
 ### 1. Install the library in XAE once
 
@@ -114,15 +139,15 @@ The old version stays on the feed and stays installed beside the new one.
 
 ## Pinning a tested set
 
-- **Packages:** make a release-set package with only exact dependencies, like
-  `examples/release-set/MyLibrariesRelease.nuspec` (`version="[1.2.3]"`). Pack and sign it like any
-  package; `tcpkg install <ReleaseSetId>=<version>` installs exactly that set. A pinned dependency can
-  downgrade a package that lacks `AllowMultipleVersions`.
-- **PLC projects:** installing pins nothing for a reference to `*` (newest). Reference exact versions,
-  or set a placeholder resolution.
-- **Libraries that use libraries:** a fixed reference from library B to A 1.0.0 plus a project that pins
-  A 1.0.1 links two copies of A. Prefer placeholder references inside your libraries, so the project's
-  placeholder resolution chooses one A for the whole tree.
+- **Packages:** a release set has only exact dependencies (`New-TcReleaseSet`, or by hand like
+  `examples/release-set/MyLibrariesRelease.nuspec`, `version="[1.2.3]"`). Give it the
+  `InstallationLevel1` tag (the tool does). `tcpkg install <ReleaseSetId>=<version>` installs exactly
+  that set. A pinned dependency can downgrade a package that lacks `AllowMultipleVersions`.
+- **PLC projects:** installing pins nothing for a reference to `*` (newest). Resolve each placeholder
+  to an exact version and commit the project.
+- **Libraries that use libraries:** placeholders, never fixed references (a fixed reference to A 1.0.0
+  plus a project that pins A 1.0.1 links two copies of A). `Set-TcLibDependency` does this.
+- TcPkg installs the **lowest** version in a dependency range, which matches the placeholder default.
 
 ## Troubleshooting
 
@@ -136,6 +161,10 @@ The old version stays on the feed and stays installed beside the new one.
 | Library not listed in XAE after install | XAE's library cache | the scripts delete `Managed Libraries\cache*`; restart XAE |
 | Install, uninstall or certificate add denied | not elevated | run as admin |
 | Old version's files left after installing a new one | `AllowMultipleVersions` missing | add the tag, republish |
+| `[<lib>, x.y.z]TcLibRequires(n) : error: C0032: Cannot convert type '<Dep>.TcLibVersion.NUMBER' to type 'UDINT (a..b)'` | the project resolves `<Dep>` outside the range `<lib>` accepts (a..b = MAJOR*1000000+MINOR*1000+PATCH) | resolve `<Dep>` to a version in range in the project's placeholders; or release `<lib>` with a new `Set-TcLibDependency` if it really works with that version |
+| `TcLibRequires: C0046 ... TcLibVersion` not defined | the dependency has no version constants (not released with the tool) | `Set-TcLibDependency ... -NoGuard`, or release the dependency with the tool first |
+| `Publish-TcLib`: "already exists" | that version was released already | `Set-TcLibVersion -Bump ...` |
+| "Administrator privileges are required to install <package>" | the package lacks the `InstallationLevel1` tag | add the tag (the example nuspec and `New-TcReleaseSet` have it) |
 
 ## Not verified
 

@@ -1,0 +1,17 @@
+{
+    "project": "twincat-library-src/MyCustomLibraryPackageProject/MyCustomLibraryPackageProject/MyCustomLibraryPlcProject/MyCustomLibraryPlcProject.plcproj",
+    "solution": "twincat-library-src/MyCustomLibraryPackageProject/MyCustomLibraryPackageProject.sln",
+    "nuspec": "src/MyCustomLibraryPackage.nuspec",
+    "output": "out",
+    "packageId": "MyCustomLibraryPackage",
+    "signing": {
+        "pfx": "scripts/pki/signing.pfx",
+        "passwordEnv": "TCLIB_PFX_PASSWORD",
+        "timestampServer": "http://timestamp.digicert.com"
+    },
+    "feed": {
+        "source": "C:\\LocalFeed",
+        "apiKeyEnv": "TCLIB_FEED_API_KEY"
+    },
+    "dependencies": {}
+}

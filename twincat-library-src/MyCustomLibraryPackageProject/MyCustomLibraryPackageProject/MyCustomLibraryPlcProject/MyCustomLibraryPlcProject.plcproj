@@ -38,9 +38,13 @@
     </SelectedLibraryCategories>
   </PropertyGroup>
   <ItemGroup>
+    <Folder Include="TcLib" />
     <Folder Include="MyFunctions" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="TcLib\TcLibVersion.TcGVL">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="MyFunctions\MyFunction.TcPOU">
       <SubType>Code</SubType>
     </Compile>

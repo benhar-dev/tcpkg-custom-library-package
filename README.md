@@ -30,6 +30,9 @@ Everything here was tested with TwinCAT 3.1.4026.28 and TcPkg 2.6.24 (see [What 
 >   per PC, instead of switching verification off for every feed.
 > - The library's name, version and company live in one generated file (`tools\libraryinfo.ps1`)
 >   instead of being typed into the uninstall script.
+> - A release tool (`scripts/TcLib.psm1`) for libraries you release repeatedly: version bumps,
+>   dependency ranges between your libraries, build, pack, sign and push in one command. See
+>   [Releasing with the release tool](#releasing-with-the-release-tool).
 
 **Short on time, or using an AI agent?** [`.claude/skills/tcpkg-library-package/SKILL.md`](.claude/skills/tcpkg-library-package/SKILL.md)
 is the same process as a checklist: inputs, commands, checks and a troubleshooting table. It is
@@ -225,36 +228,132 @@ tcpkg install MyCustomLibraryPackage -n "My Local Feed"
 The library now appears in XAE's Library Repository and can be referenced. `tcpkg uninstall
 MyCustomLibraryPackage` removes that version again.
 
-## Releasing a new library version
+## Releasing with the release tool
+
+The steps above are what a package is. For a library you keep releasing, `scripts/TcLib.psm1` does
+them for you: it reads the library's company, title, version and references from the `.plcproj`, so
+nothing is typed twice. It needs Windows PowerShell 5.1 on a PC with TwinCAT XAE.
+
+Set it up once: copy `scripts/TcLib.psm1` into your library's repository (or point at this one) and
+add a `tclib.json` next to it, like [the one in this repo](tclib.json):
+
+| Setting | What it is |
+|---|---|
+| `project`, `solution` | your library's `.plcproj` and the `.sln` that holds it |
+| `nuspec` | the package definition; its folder (with `tools\`) is copied into each package |
+| `packageId` | the package id, e.g. `MyCompany.TwinCAT.Lib.MyCustomLibrary` |
+| `signing` | `pfx` plus `passwordEnv` (the name of an environment variable holding the password; it asks if unset), or `thumbprint` of a certificate in your Windows store; `timestampServer` (default DigiCert) |
+| `feed` | `source`: a folder, or a NuGet server URL plus `apiKeyEnv`; or `name` of a configured TcPkg source |
+| `dependencies` | written by `Set-TcLibDependency`, see [Dependencies between libraries](#dependencies-between-libraries) |
+| `output` | where packages are written (default `out`) |
+
+Then, from the repository:
+
+```powershell
+Import-Module .\scripts\TcLib.psm1
+
+Get-TcLib                         # company, title, version and the libraries it references
+Set-TcLibVersion -Bump patch      # or minor / major, or -Version 1.4.0
+Publish-TcLib -Push               # build, install, package, sign and push this version
+```
+
+`Publish-TcLib`:
+1. compiles the library in XAE (headless) and stops on any compile error;
+2. saves it as `out\<Title>_<Version>.library` and installs it in XAE on this PC;
+3. collects the four installed files and writes `tools\libraryinfo.ps1`;
+4. writes the version and the dependency ranges into a copy of the nuspec, then packs it;
+5. signs it with a timestamp;
+6. with `-Push`, uploads it (or copies it into a folder feed). It refuses to replace a version
+   that's already there: bump the version instead.
+
+XAE rewrites the `.plcproj` and `.sln` when it closes (`ProgramVersion`, option blobs); the tool puts
+both files back, so a release only changes what you meant to change. Commit the version bump (and
+the generated `TcLib` folder, below) with your code.
+
+`Install-TcLib` does steps 1–2 alone, to try a build before you release it.
+
+## Dependencies between libraries
+
+When library B uses library A, decide how B refers to A. TwinCAT has no version ranges of its own:
+a reference is either one exact version or "newest" (`*`). The tool combines what TwinCAT does offer
+into a range:
+
+```powershell
+Set-TcLibDependency MyBaseLibrary 1.1.0 -PackageId MyCompany.TwinCAT.Lib.MyBaseLibrary
+```
+
+This says "B works with A 1.1.0 and every later version up to the next breaking one", and does three
+things:
+
+1. **In B's project:** A becomes a *placeholder* whose default is 1.1.0 (a fixed reference is
+   converted). A project that uses B gets A 1.1.0, unless it chooses another version of A in its
+   placeholder resolution. Then that version is used for the whole project, B included, and B
+   doesn't need rebuilding.
+2. **In B's package:** a dependency on A's package with the range `[1.1.0, 2.0.0)`. The next breaking
+   version is the next major, or for a 0.x library the next minor (0.10.3 accepts up to, not
+   including, 0.11.0). Use `-Below` for a different limit, e.g. if A broke something in a minor.
+3. **A compile-time guard in B** (`TcLib\TcLibRequires`): if a project resolves A to a version outside
+   the range, the project fails to build, with an error that names B and A:
+
+   ```
+   [mylibraryb, 1.0.2 (My Company)]TcLibRequires(9) : error: C0032: Cannot convert type
+   'MyBaseLibrary.TcLibVersion.NUMBER' to type 'UDINT (1001000..1999999)'
+   ```
+
+   The numbers are versions as `MAJOR*1000000 + MINOR*1000 + PATCH`: here B accepts 1.1.0 up to,
+   not including, 2.0.0. The guard reads A's `TcLib\TcLibVersion` constants, which `Set-TcLibVersion`
+   writes into every library it releases. For a dependency released without this tool (so without
+   those constants), pass `-NoGuard`.
+
+What this gives you (each case built in XAE, see [What was tested](#what-was-tested)):
+
+| The project that uses B... | Result |
+|---|---|
+| doesn't mention A | A 1.1.0, B's default, even when newer versions of A are installed |
+| resolves A to 1.2.0 | A 1.2.0 everywhere, B unchanged |
+| resolves A to 1.0.0 or 2.0.0 | build fails on B's guard |
+| references A itself as `*` | `*` picks the newest A for the whole project; if that's 2.0.0, the guard fails the build |
+
+Without the guard, the last three cases build silently with a version of A that B was never meant to
+run with. The guard is compiled in every project that uses B, because it carries
+`{attribute 'linkalways'}` (a project otherwise only compiles the library objects it calls).
+
+TcPkg resolves a range to its **lowest** version: installing B also installs A 1.1.0, which is
+exactly B's default. A newer A gets installed only when someone asks for it, e.g. through a release set.
+
+**Why not fixed references?** If B has a fixed reference to A 1.0.0 and a project pins A 1.0.1, the
+project links both versions of A, and fails to build as soon as a type from A crosses between them.
+That forces every library that uses A to be rebuilt for every release of A.
+
+## Pinning a tested set
+
+A release set pins an exact set of packages on a PC. It's a package with no files, only exact
+dependencies:
+
+```powershell
+New-TcReleaseSet MyLibrariesRelease 2026.12.0 @{ 'MyCompany.TwinCAT.Lib.MyBaseLibrary' = '1.2.0'; 'MyCompany.TwinCAT.Lib.MyLibraryB' = '1.0.2' } -Push
+```
+
+`tcpkg install MyLibrariesRelease=2026.12.0` then installs exactly those versions. The hand-written
+equivalent is in [`examples/release-set/MyLibrariesRelease.nuspec`](examples/release-set/MyLibrariesRelease.nuspec).
+You can also export and import a list of installed packages (`tcpkg export`, `tcpkg import -i packages.config`).
+
+Installing doesn't change a PLC project. A project that references a library as `*` (newest) picks
+up whatever is installed. Pin the project too: resolve each placeholder to an exact version (the
+Placeholders dialog, or "Set to effective version" on the References node), and commit that with
+the project.
+
+## Releasing by hand
+
+Without the tool:
 
 1. Change the version in your library project, save and install the library in XAE.
 2. Run `scripts\collect-library.ps1` with the new version.
-3. Set the new `<version>` in the `.nuspec`.
+3. Set the new `<version>` (and any dependency ranges) in the `.nuspec`.
 4. Pack and sign.
 
 The previous package version stays on the feed, and installing the new one leaves the old library
 version installed next to it (`AllowMultipleVersions`).
-
-## Pinning versions
-
-**On the PC:** a release-set package pins an exact set. It has no files of its own, only exact
-dependencies. See [`examples/release-set/MyLibrariesRelease.nuspec`](examples/release-set/MyLibrariesRelease.nuspec):
-
-```xml
-<dependency id="MyCustomLibraryPackage" version="[1.2.3]" />
-```
-
-`tcpkg install MyLibrariesRelease=2026.12.0` installs exactly those versions. You can also export
-and import a list of installed packages (`tcpkg export`, `tcpkg import -i packages.config`).
-
-**In the PLC project:** installing pins nothing in a project that references a library as `*`
-(newest). Reference exact versions, or set a Placeholder resolution in the project.
-
-**Libraries that use other libraries** need care:
-- If library B has a fixed reference to library A 1.0.0, a project that pins A 1.0.1 links both
-  versions of A. It then fails to build whenever a type from A crosses between them.
-- If B references A through a placeholder (as Beckhoff's libraries do), the project's placeholder
-  resolution picks one version of A for the whole tree, and B doesn't need rebuilding.
 
 ## Folder structure
 
@@ -262,7 +361,9 @@ and import a list of installed packages (`tcpkg export`, `tcpkg import -i packag
 ├── README.md
 ├── .claude\skills\tcpkg-library-package\
 │   └── SKILL.md                           # the same process as a checklist, for people and AI agents
+├── tclib.json                             # release tool settings for the example library
 ├── scripts\
+│   ├── TcLib.psm1                         # the release tool: version bumps, dependencies, build, pack, sign, push
 │   ├── collect-library.ps1                # copies the installed library into src\library, writes libraryinfo.ps1
 │   └── pki\ca.cnf                         # OpenSSL config for your signing root
 ├── examples\release-set\
@@ -278,6 +379,8 @@ and import a list of installed packages (`tcpkg export`, `tcpkg import -i packag
 │       ├── chocolateybeforemodify.ps1     # clears XAE's cache before upgrade/uninstall
 │       └── LICENSE.txt
 └── twincat-library-src\                   # the example PLC library project (not packaged)
+    └── ...\MyCustomLibraryPlcProject\TcLib\
+        └── TcLibVersion.TcGVL             # version constants, written by Set-TcLibVersion
 ```
 
 ## What was tested
@@ -294,6 +397,13 @@ With TwinCAT 3.1.4026.28 and TcPkg 2.6.24, December 2026:
   timestamp behaviour (a certificate allowed to expire) and a root plus two signing certificates.
 - `AllowMultipleVersions` side by side, the upgrade behaviour without it, and a release-set package
   with exact dependencies.
+- The release tool, on two scratch libraries: a base library released as 1.0.0, 1.1.0, 2.0.0 and 1.2.0
+  (`Set-TcLibVersion` + `Publish-TcLib -Push`), and a library that uses it through
+  `Set-TcLibDependency base 1.1.0` (package dependency `[1.1.0, 2.0.0)`). An application project was
+  then built in XAE for every row of the table in [Dependencies between libraries](#dependencies-between-libraries),
+  reading the versions actually compiled from XAE's compile info.
+- `tcpkg install --dry-run`: the range resolves to its lowest version, and a release set installs
+  its exact versions.
 
 Not tested: `InstallationLevel1` without admin, revocation (whether TcPkg refuses a revoked signing
 certificate), hosted feeds such as GitHub Packages.
