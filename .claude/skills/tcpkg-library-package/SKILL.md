@@ -27,9 +27,12 @@ Company, Title and Version must match the library exactly: they name the install
 
 ## Who does what
 
-- **Needs an elevated (admin) shell:** `tcpkg install`, `tcpkg uninstall`, `tcpkg certificate add`,
-  and importing the root into `Cert:\LocalMachine\Root` on the signing PC. An agent without admin
-  rights should prepare the command and ask the person to run it.
+- **Needs an elevated (admin) shell:** `tcpkg certificate add` (once per PC), importing the root into
+  `Cert:\LocalMachine\Root` on the signing PC, and installing a package that lacks the
+  `InstallationLevel1` tag. An agent without admin rights should prepare the command and ask the
+  person to run it.
+- **No admin needed (tested):** `tcpkg source add`, `push`, and `install`/`uninstall` of packages tagged
+  `InstallationLevel1`, once the root is trusted.
 - **Needs a person:** typing passwords for the `.pfx` or feed, and deciding where the root key lives.
   Never write a password or private key into the repo, a log or a chat.
 - **Never do:** `tcpkg config unset -n verifySignatures`. It switches signature checks off for every
@@ -116,7 +119,7 @@ tcpkg verify "<Feed folder>\<id>.<version>.nupkg"
 Check: `tcpkg verify` reports the package integrity as valid. The signer shows as valid only on a PC
 that trusts your root (step 5.1).
 
-### 5. Install on a PC (elevated shell)
+### 5. Install on a PC (certificate add elevated, the rest not)
 
 ```powershell
 tcpkg certificate add root.cer -n "<Company> package signing"   # once per PC
@@ -124,7 +127,11 @@ tcpkg source add -n "<Feed name>" -s "<Feed folder or URL>"      # once per PC
 tcpkg install <id> -n "<Feed name>"
 ```
 
-For a NuGet server with credentials: `tcpkg source add ... -u <user> --password-stdin` or `-k <api key>`.
+For a NuGet server (tested with BaGetter): read with `tcpkg source add ... -u <user> --password-stdin`
+(password on stdin) if the feed is protected; publish with `tcpkg push <nupkg> -n "<Feed name>" -k <api key>`,
+or set `feed.source` to the URL and `feed.apiKeyEnv` in `tclib.json` for `Publish-TcLib -Push`. The
+server refuses a wrong key and a version it already has. TcPkg caches listings: use `tcpkg list ... --no-cache`
+to see a version you just pushed.
 
 Check: `tcpkg list -i` shows the package, the Managed Libraries folder exists, and the library appears
 in XAE's Library Repository.
@@ -148,6 +155,9 @@ The old version stays on the feed and stays installed beside the new one.
 - **Libraries that use libraries:** placeholders, never fixed references (a fixed reference to A 1.0.0
   plus a project that pins A 1.0.1 links two copies of A). `Set-TcLibDependency` does this.
 - TcPkg installs the **lowest** version in a dependency range, which matches the placeholder default.
+  But if a newer in-range version is already installed (e.g. from a release set), TcPkg treats the
+  dependency as met and the default is missing: the project must resolve the placeholder to the
+  installed version, or install the default too (`tcpkg install <dep id>=<default>`).
 
 ## Troubleshooting
 
@@ -165,8 +175,11 @@ The old version stays on the feed and stays installed beside the new one.
 | `TcLibRequires: C0046 ... TcLibVersion` not defined | the dependency has no version constants (not released with the tool) | `Set-TcLibDependency ... -NoGuard`, or release the dependency with the tool first |
 | `Publish-TcLib`: "already exists" | that version was released already | `Set-TcLibVersion -Bump ...` |
 | "Administrator privileges are required to install <package>" | the package lacks the `InstallationLevel1` tag | add the tag (the example nuspec and `New-TcReleaseSet` have it) |
+| `[<lib>, x.y.z]...: C0046: Identifier '<Dep>' not defined` after a TcPkg install | a newer `<Dep>` was installed first, so `<lib>`'s placeholder default wasn't installed | resolve `<Dep>` to the installed version in the project, or `tcpkg install <dep id>=<default>` |
+| `push`: "Unauthorized. Please provide a valid API key." | wrong or missing key | check `-k` / `feed.apiKeyEnv` |
+| `push`: "Package already exists in the package source." | version already on the feed | bump the version |
 
 ## Not verified
 
-Whether `InstallationLevel1` lets a non-admin install, whether TcPkg honours certificate revocation, and
-hosted feeds such as GitHub Packages. Don't promise these work; test them first.
+Whether TcPkg honours certificate revocation, HTTPS in front of a feed, and NuGet servers other than
+BaGetter (e.g. GitHub Packages). Don't promise these work; test them first.

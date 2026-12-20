@@ -197,15 +197,41 @@ trust the new one.
 
 ## Serving the packages (feed)
 
-A plain folder or file share is a feed. For outside users, any NuGet server works: TcPkg sources take
-a user and password or an API key (`tcpkg source add ... -u <user> --password-stdin`, `-k <key>`), and
-`tcpkg push` uploads.
+A plain folder or file share is a feed. For outside users, any NuGet v3 server works. Tested with
+[BaGetter](https://github.com/bagetter/BaGetter) in Docker, once open for reading and once with a user
+and password:
+
+```powershell
+# reading: anonymous, or with a user (the password comes from stdin, nothing is prompted)
+tcpkg source add -n "My Feed" -s https://packages.example.com/v3/index.json
+"<password>" | tcpkg source add -n "My Feed" -s https://packages.example.com/v3/index.json -u <user> --password-stdin
+
+# publishing: an API key, given per push or saved with the source (-k on source add)
+tcpkg push MyCustomLibraryPackage.1.0.0.nupkg -n "My Feed" -k <api key>
+```
+
+What the test showed:
+
+- `tcpkg source add` and `push` don't need admin.
+- With a user configured, the server answers anonymous search and download with 401, and TcPkg lists
+  and installs with the saved user.
+- A wrong API key is refused ("Unauthorized. Please provide a valid API key."), and so is a version
+  that's already on the feed ("Package already exists in the package source."), as long as the server
+  doesn't allow overwrites (BaGetter's default).
+- TcPkg caches feed listings: a version pushed a moment ago may not show in `tcpkg list` until you
+  add `--no-cache`.
+
+For a feed on your own domain, put the NuGet server behind HTTPS (a reverse proxy with a certificate),
+give readers a user and password if the packages aren't public, and keep the API key with whoever
+releases. Signing works the same on any feed: it's what tells a PC the package is yours.
 
 ## Installing the package on a PC
 
-In an elevated shell. `tcpkg install`, `uninstall` and `certificate add` needed admin in testing.
-Beckhoff's library packages carry `InstallationLevel1`, which looks like the tag for "no admin
-needed", but that's unverified.
+Trusting your root (step 1) needs an elevated shell, once per PC. After that, packages tagged
+`InstallationLevel1` (the example `.nuspec` is) install and uninstall **without admin**: tested with
+`tcpkg install`/`uninstall` from a folder feed and from both hosted feeds. Without the tag, TcPkg says
+"Administrator privileges are required". A release set needs the tag too (`New-TcReleaseSet -Tags
+InstallationLevel1`).
 
 ### 1. Trust your root (once per PC)
 
@@ -321,6 +347,17 @@ run with. The guard is compiled in every project that uses B, because it carries
 TcPkg resolves a range to its **lowest** version: installing B also installs A 1.1.0, which is
 exactly B's default. A newer A gets installed only when someone asks for it, e.g. through a release set.
 
+**One gap:** if a newer A in the range is already installed (say 1.2.0), TcPkg counts the dependency
+as met and doesn't install 1.1.0. A project that doesn't mention A then fails to build, because B's
+default isn't there:
+
+```
+[mylibraryb, 1.0.2 (My Company)]MyFunction(7) : error: C0046: Identifier 'MyBaseLibrary' not defined
+```
+
+Either resolve A to the installed version in the project (the second row of the table above), or
+install the default as well: `tcpkg install MyCompany.TwinCAT.Lib.MyBaseLibrary=1.1.0`. Both were tested.
+
 **Why not fixed references?** If B has a fixed reference to A 1.0.0 and a project pins A 1.0.1, the
 project links both versions of A, and fails to build as soon as a type from A crosses between them.
 That forces every library that uses A to be rebuilt for every release of A.
@@ -339,7 +376,9 @@ equivalent is in [`examples/release-set/MyLibrariesRelease.nuspec`](examples/rel
 You can also export and import a list of installed packages (`tcpkg export`, `tcpkg import -i packages.config`).
 
 Installing doesn't change a PLC project. A project that references a library as `*` (newest) picks
-up whatever is installed. Pin the project too: resolve each placeholder to an exact version (the
+up whatever is installed. And when the set holds a newer dependency than a library's default (A 1.2.0
+here, B's default is 1.1.0), the project must resolve A to it, or it hits the gap described in
+[Dependencies between libraries](#dependencies-between-libraries). Pin the project too: resolve each placeholder to an exact version (the
 Placeholders dialog, or "Set to effective version" on the References node), and commit that with
 the project.
 
@@ -402,8 +441,12 @@ With TwinCAT 3.1.4026.28 and TcPkg 2.6.24, December 2026:
   `Set-TcLibDependency base 1.1.0` (package dependency `[1.1.0, 2.0.0)`). An application project was
   then built in XAE for every row of the table in [Dependencies between libraries](#dependencies-between-libraries),
   reading the versions actually compiled from XAE's compile info.
-- `tcpkg install --dry-run`: the range resolves to its lowest version, and a release set installs
-  its exact versions.
+- `tcpkg install` without admin, after trusting the signing root: the range resolves to its lowest
+  version, a release set installs its exact versions, and the gap above (a newer version installed
+  first) breaks the default, as described.
+- Hosted feeds: BaGetter in Docker, open and with a user and password. `tcpkg push` (directly and from
+  `New-TcReleaseSet -Push`), list and install from each, a wrong API key, a duplicate version, and
+  anonymous access to the protected feed.
 
-Not tested: `InstallationLevel1` without admin, revocation (whether TcPkg refuses a revoked signing
-certificate), hosted feeds such as GitHub Packages.
+Not tested: revocation (whether TcPkg refuses a revoked signing certificate), HTTPS in front of the
+feed, and other NuGet servers such as GitHub Packages.
