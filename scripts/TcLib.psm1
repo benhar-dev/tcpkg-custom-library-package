@@ -411,10 +411,12 @@ function Install-TcLib {
     $tmp = Join-Path $tmpDir (Split-Path $out -Leaf)   # SaveAsLibrary won't overwrite, so save to a fresh folder
 
     Write-Host "Building $($lib.Title) $($lib.Version) in XAE (this takes a while; large libraries take minutes)"
-    # XAE rewrites the .plcproj and .sln when it closes (ProgramVersion, option blobs, VS version): noise in git.
+    # XAE rewrites the solution's project files and .sln when it closes (ProgramVersion, option blobs, VS version): noise in git.
     # Put them back afterwards.
     $keep = @{}
-    foreach ($f in $cfg.Project, $cfg.Solution) { $keep[$f] = [IO.File]::ReadAllBytes($f) }
+    $slnDir = Split-Path $cfg.Solution -Parent
+    $others = Get-ChildItem $slnDir -Recurse -File -Include *.plcproj, *.tsproj, *.tspproj, *.xti | ForEach-Object { $_.FullName }
+    foreach ($f in @($cfg.Project, $cfg.Solution) + @($others) | Select-Object -Unique) { $keep[$f] = [IO.File]::ReadAllBytes($f) }
     [TcLibMessageFilter]::Register()
     $dte = $null
     try {
