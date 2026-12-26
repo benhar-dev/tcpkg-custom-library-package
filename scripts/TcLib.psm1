@@ -383,10 +383,10 @@ public static class TcLibXae {
 }
 
 function Get-PlcNodeName($cfg) {
-    # The PLC's node name under TIPC comes from the .tspproj/.tsproj entry that points at the .plcproj.
+    # The PLC's node name under TIPC comes from the .tspproj/.tsproj entry (or its separate .xti file) that points at the .plcproj.
     $leaf = Split-Path $cfg.Project -Leaf
     $dir = Split-Path $cfg.Solution -Parent
-    foreach ($f in Get-ChildItem $dir -Recurse -Include *.tspproj, *.tsproj) {
+    foreach ($f in Get-ChildItem $dir -Recurse -Include *.tspproj, *.tsproj, *.xti) {
         $m = [regex]::Match((Get-Content $f.FullName -Raw), "<Project [^>]*Name=`"([^`"]+)`"[^>]*PrjFilePath=`"[^`"]*$([regex]::Escape($leaf))`"")
         if ($m.Success) { return $m.Groups[1].Value }
     }
