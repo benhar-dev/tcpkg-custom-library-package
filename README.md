@@ -268,10 +268,17 @@ add a `tclib.json` next to it, like [the one in this repo](tclib.json):
 | `project`, `solution` | your library's `.plcproj` and the `.sln` that holds it |
 | `nuspec` | the package definition; its folder (with `tools\`) is copied into each package |
 | `packageId` | the package id, e.g. `MyCompany.TwinCAT.Lib.MyCustomLibrary` |
+| `format` | `source` (default) ships the `.library`, so anyone can open the code; `compiled` ships a `.compiled-library`, so they can't. See the note on inline enums below |
 | `signing` | `pfx` plus `passwordEnv` (the name of an environment variable holding the password; it asks if unset), or `thumbprint` of a certificate in your Windows store; `timestampServer` (default DigiCert) |
 | `feed` | `source`: a folder, or a NuGet server URL plus `apiKeyEnv`; or `name` of a configured TcPkg source |
 | `dependencies` | written by `Set-TcLibDependency`, see [Dependencies between libraries](#dependencies-between-libraries) |
 | `output` | where packages are written (default `out`) |
+
+**Inline enums in a compiled library.** XAE (tested on 3.1.4026.28) can't load a compiled library that
+declares an enum inline, like `state : (IDLE, BUSY);`. It saves and installs the library without an
+error, but every type in it is then unknown. One such variable is enough. Give the enum a name in its
+own DUT instead. `Install-TcLib` and `Publish-TcLib` check for a library that loads empty, and refuse to
+pack a `.library` file when the format is `compiled`.
 
 Then, from the repository:
 
@@ -285,7 +292,7 @@ Publish-TcLib -Push               # build, install, package, sign and push this 
 
 `Publish-TcLib`:
 1. compiles the library in XAE (headless) and stops on any compile error;
-2. saves it as `out\<Title>_<Version>.library` and installs it in XAE on this PC;
+2. saves it as `out\<Title>_<Version>.library` (or `.compiled-library`) and installs it in XAE on this PC;
 3. collects the four installed files and writes `tools\libraryinfo.ps1`;
 4. writes the version and the dependency ranges into a copy of the nuspec, then packs it;
 5. signs it with a timestamp;

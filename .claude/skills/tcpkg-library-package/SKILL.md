@@ -59,6 +59,10 @@ Publish-TcLib -Push                        # build in XAE, install, collect, pac
 - Release in dependency order: the library others use first. A dependant only needs a new release
   when it needs a newer minimum, or the dependency made a breaking change.
 - Pin a tested set: `New-TcReleaseSet <Id> <Version> @{ '<package id>' = '<version>'; ... } -Push`.
+- To keep the code closed, set `"format": "compiled"` in `tclib.json`. The library must not declare an
+  enum inline (`state : (IDLE, BUSY);`): give each one its own DUT. XAE 4026.28 saves and installs
+  such a compiled library without an error, but it loads empty. The tool checks for this, and refuses
+  to pack source files in a compiled package.
 - Commit the version bump, `tclib.json` and the generated `TcLib` folder with the code.
 - Check after `Publish-TcLib`: "Compile complete -- 0 errors", "depends on <id> [min, below)" for each
   dependency, "Package signed successfully".

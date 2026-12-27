@@ -42,7 +42,14 @@ function Read-TcLibConfig([string]$Config) {
         Solution = & $resolve $c.solution
         Nuspec   = & $resolve $c.nuspec
         Output   = & $resolve $(if ($null -ne $c.PSObject.Properties["output"]) { $c.output } else { 'out' })
+        Format   = Resolve-TcLibFormat (Get-ConfigValue $c 'format' 'source')
     }
+}
+
+# "source" ships the .library (anyone can open the code); "compiled" ships the .compiled-library (code can't be opened).
+function Resolve-TcLibFormat([string]$format) {
+    if ($format -notin 'source', 'compiled') { throw "tclib.json: 'format' is '$format'; use 'source' or 'compiled'" }
+    $format.ToLowerInvariant()
 }
 
 function Save-TcLibConfig($cfg) {
@@ -396,21 +403,24 @@ function Get-PlcNodeName($cfg) {
 function Install-TcLib {
     <#
     .SYNOPSIS
-    Compiles the library in XAE (headless), saves it as <out>\<Title>_<Version>.library and installs it
-    in this PC's library repository.
+    Compiles the library in XAE (headless), saves it as <out>\<Title>_<Version>.library (or
+    .compiled-library when tclib.json "format" or -Format is "compiled") and installs it in this PC's
+    library repository.
     #>
-    [CmdletBinding()] param([string]$Config, [switch]$Visible, [switch]$NoInstall)
+    [CmdletBinding()] param([string]$Config, [switch]$Visible, [switch]$NoInstall, [ValidateSet('source', 'compiled')][string]$Format)
     $cfg = Read-TcLibConfig $Config
+    $fmt = if ($Format) { $Format.ToLowerInvariant() } else { $cfg.Format }
+    $ext = if ($fmt -eq 'compiled') { 'compiled-library' } else { 'library' }
     $lib = Get-TcLib -Config $cfg.Path
     $node = Get-PlcNodeName $cfg
     Initialize-Xae
     if (-not (Test-Path $cfg.Output)) { [void](New-Item -ItemType Directory $cfg.Output) }
-    $out = Join-Path $cfg.Output "$($lib.Title)_$($lib.Version).library"
+    $out = Join-Path $cfg.Output "$($lib.Title)_$($lib.Version).$ext"
     $tmpDir = Join-Path $env:TEMP ('tclib-' + [guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory $tmpDir)
     $tmp = Join-Path $tmpDir (Split-Path $out -Leaf)   # SaveAsLibrary won't overwrite, so save to a fresh folder
 
-    Write-Host "Building $($lib.Title) $($lib.Version) in XAE (this takes a while; large libraries take minutes)"
+    Write-Host "Building $($lib.Title) $($lib.Version) ($fmt) in XAE (this takes a while; large libraries take minutes)"
     # XAE rewrites the solution's project files and .sln when it closes (ProgramVersion, option blobs, VS version): noise in git.
     # Put them back afterwards.
     $keep = @{}
@@ -451,7 +461,26 @@ function Install-TcLib {
     }
     for ($i = 0; $i -lt 60 -and (Get-Process TcXaeShell -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
     foreach ($f in $keep.Keys) { [IO.File]::WriteAllBytes($f, $keep[$f]) }
+    if (-not $NoInstall) { Assert-InstalledLibrary (Get-InstalledLibraryFolder $lib) $fmt }
     Get-Item $out
+}
+
+# Stops a release that would leak source or ship a library XAE can't read.
+function Assert-InstalledLibrary([string]$folder, [string]$format) {
+    $files = @(Get-ChildItem $folder -File)
+    $source = @($files | Where-Object { $_.Name -like '*.library' })
+    $compiled = @($files | Where-Object { $_.Name -like '*.compiled-library*' })
+    if ($format -eq 'compiled' -and ($source.Count -or $compiled.Count -ne 1)) {
+        throw "$folder should hold only a compiled library but has: $(($source + $compiled).Name -join ', '). Remove this version from the library repository and run Install-TcLib again."
+    }
+    if ($format -eq 'source' -and ($compiled.Count -or $source.Count -ne 1)) {
+        throw "$folder should hold only a source library but has: $(($source + $compiled).Name -join ', '). Remove this version from the library repository and run Install-TcLib again."
+    }
+    # XAE installs a library it can't load without any message; its index is then about 90 bytes (909 for a one-block library).
+    $index = Join-Path $folder 'browsercache'
+    if (-not (Test-Path $index) -or (Get-Item $index).Length -lt 200) {
+        throw "XAE installed the library but it loads empty (every type would be unknown). In a compiled library an enum declared inline, like 'state : (IDLE, BUSY);', causes this: give it a name in its own DUT."
+    }
 }
 
 #endregion
@@ -560,6 +589,7 @@ function Publish-TcLib {
 
     if (-not $SkipBuild) { [void](Install-TcLib -Config $cfg.Path -Visible:$Visible) }
     $installed = Get-InstalledLibraryFolder $lib
+    Assert-InstalledLibrary $installed $cfg.Format
 
     $stage = Join-Path $cfg.Output "stage\$id"
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
