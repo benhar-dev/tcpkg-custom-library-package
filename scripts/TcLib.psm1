@@ -166,17 +166,17 @@ function Write-TcLibGvl($cfg, [string]$name, [string]$declaration, [string]$Impl
     $include = "TcLib\$name.$ext"
     $changed = $false
     if ($t -notmatch [regex]::Escape("<Folder Include=`"TcLib`" />")) {
-        $t = [regex]::Replace($t, '(<ItemGroup>\s*)(<Folder Include=)', "`$1<Folder Include=`"TcLib`" />$eol    `$2", 1)
+        $t = ([regex]'(<ItemGroup>\s*)(<Folder Include=)').Replace($t, "`$1<Folder Include=`"TcLib`" />$eol    `$2", 1)
         if ($t -notmatch [regex]::Escape("<Folder Include=`"TcLib`" />")) {
-            $t = [regex]::Replace($t, '(\s*)(<ProjectExtensions>)', "$eol  <ItemGroup>$eol    <Folder Include=`"TcLib`" />$eol  </ItemGroup>`$1`$2", 1)
+            $t = ([regex]'(\s*)(<ProjectExtensions>)').Replace($t, "$eol  <ItemGroup>$eol    <Folder Include=`"TcLib`" />$eol  </ItemGroup>`$1`$2", 1)
         }
         $changed = $true
     }
     if ($t -notmatch [regex]::Escape("<Compile Include=`"$include`">")) {
         $entry = "<Compile Include=`"$include`">$eol      <SubType>Code</SubType>$eol    </Compile>$eol    "
-        $t = [regex]::Replace($t, '(<ItemGroup>\s*)(<Compile Include=)', "`$1$entry`$2", 1)
+        $t = ([regex]'(<ItemGroup>\s*)(<Compile Include=)').Replace($t, "`$1$entry`$2", 1)
         if ($t -notmatch [regex]::Escape("<Compile Include=`"$include`">")) {
-            $t = [regex]::Replace($t, '(\s*)(<ProjectExtensions>)', "$eol  <ItemGroup>$eol    $($entry.TrimEnd())$eol  </ItemGroup>`$1`$2", 1)
+            $t = ([regex]'(\s*)(<ProjectExtensions>)').Replace($t, "$eol  <ItemGroup>$eol    $($entry.TrimEnd())$eol  </ItemGroup>`$1`$2", 1)
         }
         $changed = $true
     }
@@ -320,8 +320,8 @@ function Set-TcLibDependency {
         if (-not $Company) { throw "$Name isn't referenced yet. Add it in XAE, or pass -Company to add it here." }
         $ns = $Name -replace '[^A-Za-z0-9_]', '_'
         $entry = "<PlaceholderReference Include=`"$Name`">$eol      <DefaultResolution>$Name, $Version ($Company)</DefaultResolution>$eol      <Namespace>$ns</Namespace>$eol    </PlaceholderReference>$eol    "
-        $t2 = [regex]::Replace($t, '(<ItemGroup>\s*)(<PlaceholderReference Include=)', "`$1$entry`$2", 1)
-        if ($t2 -eq $t) { $t2 = [regex]::Replace($t, '(\s*)(<ProjectExtensions>)', "$eol  <ItemGroup>$eol    $($entry.TrimEnd())$eol  </ItemGroup>`$1`$2", 1) }
+        $t2 = ([regex]'(<ItemGroup>\s*)(<PlaceholderReference Include=)').Replace($t, "`$1$entry`$2", 1)
+        if ($t2 -eq $t) { $t2 = ([regex]'(\s*)(<ProjectExtensions>)').Replace($t, "$eol  <ItemGroup>$eol    $($entry.TrimEnd())$eol  </ItemGroup>`$1`$2", 1) }
         $t = $t2
     }
     Write-TextFile $cfg.Project $t $p.Bom
